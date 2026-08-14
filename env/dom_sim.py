@@ -38,12 +38,21 @@ except Exception:  # pragma: no cover - allows import before deps installed
 
 from agents.features import (
     Embedder,
-    INTERACTIONS,
+    get_interactions,
     candidate_feature_dim,
     encode_candidates,
 )
 from env.mutations import Element, MutationSchedule
 from env.tasks import Task, get_task
+
+# Default reward values — overridden by config when DomSimEnv is constructed via load_config.
+_DEFAULT_REWARD = {
+    "time_penalty": -0.02,
+    "wrong": -0.1,
+    "exception": -0.5,
+    "subgoal": 1.0,
+    "task_complete": 10.0,
+}
 
 
 class DomSimEnv(gym.Env if gym is not None else object):
@@ -60,6 +69,7 @@ class DomSimEnv(gym.Env if gym is not None else object):
         mutation_schedule: Optional[MutationSchedule] = None,
         use_sentence_transformers: bool = False,
         seed: int = 0,
+        reward_cfg: Optional[Dict] = None,
     ):
         super().__init__()
         self.task_names = task_names or ["login", "add_todo"]
@@ -69,11 +79,16 @@ class DomSimEnv(gym.Env if gym is not None else object):
         self.schedule = mutation_schedule
         self.rng = random.Random(seed)
         self._global_step = 0  # for curriculum
+        self._reward = {**_DEFAULT_REWARD, **(reward_cfg or {})}
 
         feat_dim = candidate_feature_dim(embed_dim)
+        INTERACTIONS = get_interactions()
         self.n_interactions = len(INTERACTIONS)
+        self._interactions = INTERACTIONS
         # context = [progress_frac, steps_left_frac] + prev_action_interaction onehot
-        self.context_dim = 2 + self.n_interactions
+        #         + task_id one-hot (len(task_names) dims) for task-conditioned policy
+        self.n_tasks = len(self.task_names)
+        self.context_dim = 2 + self.n_interactions + self.n_tasks
 
         if spaces is not None:
             self.observation_space = spaces.Dict(
@@ -95,6 +110,7 @@ class DomSimEnv(gym.Env if gym is not None else object):
         self._subgoal_idx = 0
         self._steps = 0
         self._prev_interaction = 0
+        self._task_idx = 0  # index into task_names for the current episode
 
     # ------------------------------------------------------------------ helpers
     def _current_target_original(self) -> Element:
@@ -116,13 +132,16 @@ class DomSimEnv(gym.Env if gym is not None else object):
         ctx[0] = progress
         ctx[1] = steps_left
         ctx[2 + self._prev_interaction] = 1.0
+        # task one-hot at the tail of the context vector
+        ctx[2 + self.n_interactions + self._task_idx] = 1.0
         return {"candidates": cand_mat.astype(np.float32), "context": ctx}
 
     # ------------------------------------------------------------------ gym API
     def reset(self, *, seed: Optional[int] = None, options=None):
         if seed is not None:
             self.rng.seed(seed)
-        name = self.rng.choice(self.task_names)
+        self._task_idx = self.rng.randrange(len(self.task_names))
+        name = self.task_names[self._task_idx]
         self._task = get_task(name)
 
         base = self._task.base_elements()
@@ -149,41 +168,44 @@ class DomSimEnv(gym.Env if gym is not None else object):
         self._steps += 1
         self._global_step += 1
 
-        reward = -0.02  # time penalty
+        R = self._reward
+        reward = R["time_penalty"]
         terminated = False
         info: dict = {}
 
         subgoal = self._task.subgoals[self._subgoal_idx]
-        want_interaction = INTERACTIONS.index(subgoal.interaction)
+        want_interaction = self._interactions.index(subgoal.interaction)
 
         # Out-of-range candidate index (padding row) -> wrong action.
         if cand_idx >= len(self._candidates):
-            reward += -0.1
+            reward += R["wrong"]
             info["result"] = "empty_slot"
         else:
             chosen = self._candidates[cand_idx]
             correct_element = chosen.ref == subgoal.target_ref
 
             # typing on a non-input is an "exception".
-            if interaction == INTERACTIONS.index("type") and chosen.tag != "input":
-                reward += -0.5
+            if interaction == self._interactions.index("type") and chosen.tag != "input":
+                reward += R["exception"]
                 info["result"] = "exception_type_on_noninput"
             elif correct_element and interaction == want_interaction:
-                reward += 1.0
+                reward += R["subgoal"]
                 self._subgoal_idx += 1
                 info["result"] = "subgoal_ok"
                 if self._subgoal_idx >= len(self._task.subgoals):
-                    reward += 10.0
+                    reward += R["task_complete"]
                     terminated = True
                     info["result"] = "task_success"
             else:
-                reward += -0.1
+                reward += R["wrong"]
                 info["result"] = "wrong"
 
         truncated = self._steps >= self.max_steps and not terminated
         obs = self._build_observation()
         info["subgoal_idx"] = self._subgoal_idx
         info["task"] = self._task.name
+        info["task_idx"] = self._task_idx
+        info["is_success"] = terminated
         return obs, reward, terminated, truncated, info
 
 
@@ -198,18 +220,21 @@ def _smoke_test():
         total_timesteps=cfg["ppo"]["total_timesteps"],
     )
     env = DomSimEnv(
+        task_names=cfg["env"]["task_names"],
         top_k=cfg["env"]["top_k"],
         embed_dim=cfg["env"]["embed_dim"],
         max_steps=cfg["env"]["max_steps"],
         mutation_schedule=schedule,
         use_sentence_transformers=cfg["env"]["use_sentence_transformers"],
         seed=cfg["seed"],
+        reward_cfg=cfg["env"]["reward"],
     )
 
     n_episodes = 5
     for ep in range(n_episodes):
         obs, _ = env.reset(seed=cfg["seed"] + ep)
         assert obs["candidates"].shape == env.observation_space["candidates"].shape
+        assert obs["context"].shape == env.observation_space["context"].shape
         total = 0.0
         done = False
         results = []
@@ -220,7 +245,10 @@ def _smoke_test():
             results.append(info.get("result"))
             done = term or trunc
         print(f"episode {ep}: return={total:6.2f} steps={env._steps:2d} "
-              f"last={results[-1]:24s} success={'task_success' in results}")
+              f"task={info['task']:10s} last={results[-1]:24s} "
+              f"success={'task_success' in results}")
+    print(f"context_dim={env.context_dim}  (2 + {env.n_interactions} interactions + "
+          f"{env.n_tasks} tasks)")
     print("smoke test OK — env steps and rewards without error.")
 
 

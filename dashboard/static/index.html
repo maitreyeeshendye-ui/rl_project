@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RL Self-Healing Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0f1117; color: #e0e0e0; }
+  header { background: #1a1d27; padding: 14px 24px; display: flex; align-items: center; gap: 16px;
+           border-bottom: 1px solid #2a2d3e; }
+  header h1 { font-size: 1.1rem; font-weight: 600; color: #a78bfa; }
+  #stage-badge { background: #2a2d3e; padding: 4px 12px; border-radius: 999px;
+                 font-size: 0.8rem; color: #94a3b8; }
+  #stage-badge.active { background: #1d4ed8; color: #bfdbfe; }
+  main { padding: 24px; display: grid; gap: 24px;
+         grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+  .card { background: #1a1d27; border: 1px solid #2a2d3e; border-radius: 10px; padding: 20px; }
+  .card h2 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: .08em;
+             color: #6366f1; margin-bottom: 16px; }
+  canvas { max-height: 280px; }
+  #heal-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  #heal-table th { color: #94a3b8; text-align: left; padding: 6px 8px;
+                   border-bottom: 1px solid #2a2d3e; }
+  #heal-table td { padding: 6px 8px; }
+  #heal-table tr:nth-child(even) td { background: #1e2130; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; }
+  .pill-dqn  { background: #1d4ed8; color: #bfdbfe; }
+  .pill-h    { background: #065f46; color: #a7f3d0; }
+  .pill-fb   { background: #78350f; color: #fde68a; }
+  #debug-panel { grid-column: 1 / -1; }
+  #debug-panel summary { cursor: pointer; color: #6366f1; font-size: 0.85rem; margin-bottom: 8px; }
+  #debug-list { max-height: 300px; overflow-y: auto; font-size: 0.78rem; }
+  .debug-ep { border-bottom: 1px solid #2a2d3e; padding: 8px 0; }
+  .debug-ep .ep-header { display: flex; gap: 12px; color: #94a3b8; margin-bottom: 4px; }
+  .debug-ep table { width: 100%; border-collapse: collapse; }
+  .debug-ep th { color: #6b7280; text-align: left; padding: 2px 6px; }
+  .debug-ep td { padding: 2px 6px; }
+  .chosen-row td { background: #1d3557 !important; color: #90caf9; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RL Self-Healing UI Test Automation</h1>
+  <span id="stage-badge">idle</span>
+  <span style="margin-left:auto;font-size:0.78rem;color:#4b5563" id="ws-status">connecting…</span>
+</header>
+<main>
+
+  <!-- Learning curve -->
+  <div class="card">
+    <h2>Learning Curve — Episode Returns</h2>
+    <canvas id="chart-learning"></canvas>
+  </div>
+
+  <!-- Algo comparison -->
+  <div class="card">
+    <h2>Algorithm Comparison (Final Return)</h2>
+    <canvas id="chart-algos"></canvas>
+  </div>
+
+  <!-- Eval comparison -->
+  <div class="card">
+    <h2>Real-Browser Evaluation — Task Success Rate</h2>
+    <canvas id="chart-eval"></canvas>
+  </div>
+
+  <!-- Heal comparison -->
+  <div class="card">
+    <h2>Heal Module Accuracy</h2>
+    <canvas id="chart-heal"></canvas>
+  </div>
+
+  <!-- Healing debug panel -->
+  <div class="card" id="debug-panel">
+    <h2>Healing Decision Debug</h2>
+    <p style="font-size:0.8rem;color:#6b7280;margin-bottom:10px">
+      Run playwright_eval with any healing strategy to populate this panel.
+    </p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+      <select id="debug-site" style="background:#2a2d3e;color:#e0e0e0;border:1px solid #3a3d4e;
+              padding:4px 8px;border-radius:4px;">
+        <option value="">-- site --</option>
+        <option>saucedemo</option><option>todomvc</option><option>herokuapp</option>
+      </select>
+      <select id="debug-strategy" style="background:#2a2d3e;color:#e0e0e0;border:1px solid #3a3d4e;
+              padding:4px 8px;border-radius:4px;">
+        <option value="">-- strategy --</option>
+        <option>hybrid</option><option>dqn</option><option>heuristic</option>
+      </select>
+      <button onclick="loadDebug()" style="background:#4f46e5;color:#fff;border:none;
+              padding:4px 14px;border-radius:4px;cursor:pointer;">Load</button>
+    </div>
+    <div id="debug-list"></div>
+  </div>
+
+</main>
+
+<script>
+// ── Colour palette ────────────────────────────────────────────────────────
+const ALGO_COLORS = {
+  PPO: '#6366f1', RecurrentPPO: '#a78bfa', A2C: '#f59e0b',
+  DQN: '#ef4444', SAC: '#10b981', RANDOM: '#6b7280',
+};
+const SITE_COLORS = ['#6366f1','#10b981','#f59e0b'];
+const STRATEGY_COLORS = { static:'#6b7280', heuristic:'#10b981', dqn:'#6366f1', hybrid:'#a78bfa' };
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+function movingAvg(arr, w=50) {
+  const out = [];
+  for (let i=w-1; i<arr.length; i++) {
+    let s=0; for(let j=0;j<w;j++) s+=arr[i-j]; out.push(s/w);
+  }
+  return out;
+}
+
+function makeChart(id, type, data, options={}) {
+  const ctx = document.getElementById(id).getContext('2d');
+  return new Chart(ctx, { type, data, options: {
+    responsive: true, animation: false,
+    plugins: { legend: { labels: { color:'#94a3b8', boxWidth:12 } } },
+    scales: type === 'bar' ? {
+      x: { ticks:{color:'#94a3b8'}, grid:{color:'#1e2130'} },
+      y: { ticks:{color:'#94a3b8'}, grid:{color:'#1e2130'} }
+    } : {
+      x: { ticks:{color:'#94a3b8',maxTicksLimit:8}, grid:{color:'#1e2130'}, title:{display:true,text:'Episode',color:'#6b7280'} },
+      y: { ticks:{color:'#94a3b8'}, grid:{color:'#1e2130'}, title:{display:true,text:'Return',color:'#6b7280'} }
+    },
+    ...options,
+  }});
+}
+
+// ── Learning curve chart ──────────────────────────────────────────────────
+const lcData = { labels:[], datasets:{} };
+const lcChart = makeChart('chart-learning','line',{ labels:[], datasets:[] });
+
+function updateLearningCurve(algo, episode, ret) {
+  if (!lcData.datasets[algo]) {
+    const c = ALGO_COLORS[algo] || '#94a3b8';
+    const dsRaw = { label:`${algo} (raw)`, data:[], borderColor:c+'55',
+                    pointRadius:0, borderWidth:1, tension:0.3 };
+    const dsMA  = { label:`${algo} MA50`, data:[], borderColor:c,
+                    pointRadius:0, borderWidth:2, tension:0.3 };
+    lcData.datasets[algo] = { raw:[], rawDs:dsRaw, maDs:dsMA };
+    lcChart.data.datasets.push(dsRaw, dsMA);
+  }
+  const ds = lcData.datasets[algo];
+  ds.raw.push(ret);
+  ds.rawDs.data.push({ x: episode, y: ret });
+  const ma = movingAvg(ds.raw, 50);
+  if (ma.length) ds.maDs.data.push({ x: episode, y: ma[ma.length-1] });
+  lcChart.update('none');
+}
+
+// ── Algo comparison chart ─────────────────────────────────────────────────
+let algoChart = null;
+async function loadAlgoComparison() {
+  const res = await fetch('/algo_comparison').catch(()=>null);
+  if (!res || !res.ok) return;
+  const data = await res.json();
+  if (!data.length) return;
+  const labels = data.map(d=>d.algo);
+  const means  = data.map(d=>d.final_avg_return_mean ?? 0);
+  const stds   = data.map(d=>d.final_avg_return_std  ?? 0);
+  const colors = labels.map(l=> ALGO_COLORS[l] || '#94a3b8');
+  if (algoChart) algoChart.destroy();
+  algoChart = makeChart('chart-algos','bar',{
+    labels,
+    datasets:[{
+      label:'Final avg return (mean±std)',
+      data: means,
+      backgroundColor: colors.map(c=>c+'99'),
+      borderColor: colors,
+      borderWidth: 1.5,
+      errorBars: Object.fromEntries(labels.map((l,i)=>[l,{plus:stds[i],minus:stds[i]}])),
+    }]
+  });
+}
+
+// ── Eval comparison chart ─────────────────────────────────────────────────
+let evalChart = null;
+async function loadEvalComparison() {
+  const res = await fetch('/results').catch(()=>null);
+  if (!res || !res.ok) return;
+  const data = await res.json();
+  if (!data.length) return;
+
+  const strategies = [...new Set(data.map(d=>d.strategy))];
+  const sites      = [...new Set(data.map(d=>d.site))];
+
+  const datasets = strategies.map((s,si) => ({
+    label: s,
+    data: sites.map(site => {
+      const r = data.find(d=>d.site===site && d.strategy===s);
+      return r ? (r.task_success_rate ?? 0) : 0;
+    }),
+    backgroundColor: (STRATEGY_COLORS[s]||'#94a3b8')+'99',
+    borderColor: STRATEGY_COLORS[s]||'#94a3b8',
+    borderWidth: 1.5,
+  }));
+
+  if (evalChart) evalChart.destroy();
+  evalChart = makeChart('chart-eval','bar',{ labels:sites, datasets });
+}
+
+// ── Heal comparison chart ─────────────────────────────────────────────────
+let healChart = null;
+async function loadHealComparison() {
+  const res = await fetch('/heal').catch(()=>null);
+  if (!res || !res.ok) return;
+  const d = await res.json();
+  if (!d.dqn_heal_accuracy) return;
+  if (healChart) healChart.destroy();
+  healChart = makeChart('chart-heal','bar',{
+    labels: ['DQN Heal','Heuristic'],
+    datasets:[{
+      label:`Accuracy (n=${d.n_eval??'?'})`,
+      data:[d.dqn_heal_accuracy, d.heuristic_accuracy],
+      backgroundColor:['#6366f199','#10b98199'],
+      borderColor:['#6366f1','#10b981'],
+      borderWidth:1.5,
+    }]
+  },{scales:{y:{min:0.9,max:1.0,ticks:{color:'#94a3b8'},grid:{color:'#1e2130'}},
+             x:{ticks:{color:'#94a3b8'},grid:{color:'#1e2130'}}}});
+}
+
+// ── Debug panel ───────────────────────────────────────────────────────────
+async function loadDebug() {
+  const site = document.getElementById('debug-site').value;
+  const strat = document.getElementById('debug-strategy').value;
+  if (!site || !strat) return;
+  const url = `/static/../results/eval_${site}_${strat}_debug.json`;  // served via static fallback
+  // Try fetching directly from the results path via a custom endpoint.
+  const res = await fetch(`/debug?site=${site}&strategy=${strat}`).catch(()=>null);
+  const el = document.getElementById('debug-list');
+  if (!res || !res.ok) { el.innerHTML='<p style="color:#ef4444">No debug file found. Run playwright_eval first.</p>'; return; }
+  const episodes = await res.json();
+  el.innerHTML = episodes.slice(0,20).map(ep => {
+    const decisions = ep.heal_decisions || [];
+    return `<div class="debug-ep">
+      <div class="ep-header">
+        <span>Ep ${ep.episode}</span>
+        <span style="color:${ep.success?'#10b981':'#ef4444'}">${ep.success?'✓ success':'✗ fail'}</span>
+        <span>${ep.mutated?'mutated':''}</span>
+      </div>
+      ${decisions.map(d=>`
+        <div style="margin:4px 0 8px 12px">
+          <span style="color:#94a3b8;font-size:0.75rem">Step ${d.step_idx} — ${d.step_role}</span>
+          <span class="pill ${d.strategy_used==='dqn'?'pill-dqn':d.strategy_used==='hybrid_fallback_heuristic'?'pill-fb':'pill-h'}"
+                style="margin-left:6px">${d.strategy_used} ${d.confidence!=null?`(conf=${d.confidence})`:''}</span>
+          <table style="margin-top:4px">
+            <tr><th>slot</th><th>tag</th><th>text</th><th>id_sim</th><th>text_sim</th><th>h_score</th></tr>
+            ${(d.candidates||[]).slice(0,8).map(c=>`
+              <tr class="${c.chosen?'chosen-row':''}">
+                <td>${c.slot}</td><td>${c.tag}</td><td>${c.text}</td>
+                <td>${c.id_sim}</td><td>${c.text_sim}</td><td>${c.heuristic_score}</td>
+              </tr>`).join('')}
+          </table>
+        </div>`).join('')}
+    </div>`;
+  }).join('');
+}
+
+// ── WebSocket ─────────────────────────────────────────────────────────────
+function connectWS() {
+  const wsStatus = document.getElementById('ws-status');
+  const stageBadge = document.getElementById('stage-badge');
+  const ws = new WebSocket(`ws://${location.host}/ws/metrics`);
+  ws.onopen = () => { wsStatus.textContent = 'connected'; wsStatus.style.color='#10b981'; };
+  ws.onclose = () => {
+    wsStatus.textContent = 'disconnected (retry in 5s)';
+    wsStatus.style.color = '#ef4444';
+    setTimeout(connectWS, 5000);
+  };
+  ws.onmessage = e => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'stage') {
+      stageBadge.textContent = msg.stage;
+      stageBadge.className = msg.stage === 'idle' ? '' : 'active';
+    } else {
+      updateLearningCurve(msg.algo, msg.episode, msg.return);
+    }
+  };
+}
+
+// ── Debug endpoint ────────────────────────────────────────────────────────
+// The server doesn't have a /debug route yet — add via query to /results path.
+// We patch this by adding a /debug endpoint in server.py.
+
+// ── Init ──────────────────────────────────────────────────────────────────
+connectWS();
+loadAlgoComparison();
+loadEvalComparison();
+loadHealComparison();
+// Refresh static charts every 30s to pick up new result files.
+setInterval(() => { loadAlgoComparison(); loadEvalComparison(); loadHealComparison(); }, 30000);
+</script>
+</body>
+</html>

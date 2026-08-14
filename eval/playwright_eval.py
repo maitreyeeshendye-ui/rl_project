@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -33,6 +34,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # project root 
 
 from common import load_config
 from eval.metrics import EpisodeRecord, MetricAccumulator
+
+
+def _sanitise_json(obj):
+    """Recursively replace float NaN/Inf with None so json.dumps produces valid JSON."""
+    if isinstance(obj, float):
+        return None if not math.isfinite(obj) else obj
+    if isinstance(obj, dict):
+        return {k: _sanitise_json(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitise_json(v) for v in obj]
+    return obj
 
 # ---------------------------------------------------------------------------
 # Site specifications: URL, task steps, and the JS mutation to inject.
@@ -198,34 +210,64 @@ def _dqn_choice_with_confidence(dqn_model, mat, n_cands: int):
 
 def _pick_healing(page, step, embedder, dqn_model, strategy: str, top_k: int,
                   conf_threshold: float = 0.35):
-    """Return (live-DOM index, raw) for the chosen element.
+    """Return (live-DOM index, decision_record) for the chosen element.
 
-    strategy:
-      "heuristic" -> deterministic similarity engine
-      "dqn"       -> learned DQN choice (argmax Q)
-      "hybrid"    -> DQN choice, but fall back to heuristic when DQN confidence is low
+    decision_record is a dict with keys:
+      chosen_slot, confidence, strategy_used, candidates (list of scored dicts)
     """
     from agents.features import encode_candidates
-    from heal.heuristic import heal as heuristic_heal
+    from heal.heuristic import heal as heuristic_heal, score_candidate
 
     raw = _extract_candidates(page)
     if not raw:
-        return None, raw
+        return None, {}
     cands = [_dict_to_element(d) for d in raw]
     target = _target_element_from_step(step)
 
+    strategy_used = strategy
+    conf = None
+    chosen_slot = None
+
     if strategy in ("dqn", "hybrid") and dqn_model is not None:
         mat = encode_candidates(cands, embedder, top_k, target)
-        idx, conf = _dqn_choice_with_confidence(dqn_model, mat, min(len(cands), top_k))
+        chosen_slot, conf = _dqn_choice_with_confidence(dqn_model, mat, min(len(cands), top_k))
         if strategy == "hybrid" and conf < conf_threshold:
-            # low-confidence DQN -> defer to the deterministic heuristic
-            idx = heuristic_heal(target, cands, embedder)
+            chosen_slot = heuristic_heal(target, cands, embedder)
+            strategy_used = "hybrid_fallback_heuristic"
+        else:
+            strategy_used = "dqn"
     else:
-        idx = heuristic_heal(target, cands, embedder)
+        chosen_slot = heuristic_heal(target, cands, embedder)
+        strategy_used = "heuristic"
 
-    if idx >= len(cands):
-        return None, raw
-    return raw[idx]["idx"], raw
+    # Build per-candidate debug record with heuristic scores for inspection.
+    from agents.features import _str_similarity
+    scored_candidates = []
+    for i, (c, r) in enumerate(zip(cands, raw)):
+        h_score = score_candidate(c, target, embedder)
+        scored_candidates.append({
+            "slot": i,
+            "dom_idx": r["idx"],
+            "tag": c.tag,
+            "text": c.text[:40],
+            "elem_id": c.elem_id,
+            "id_sim": round(_str_similarity(c.elem_id, target.elem_id), 3),
+            "class_sim": round(_str_similarity(c.css_class, target.css_class), 3),
+            "text_sim": round(embedder.similarity(c.text, target.text), 3),
+            "heuristic_score": round(h_score, 3),
+            "chosen": (i == chosen_slot),
+        })
+
+    decision = {
+        "chosen_slot": chosen_slot,
+        "confidence": round(conf, 3) if conf is not None else None,
+        "strategy_used": strategy_used,
+        "candidates": scored_candidates,
+    }
+
+    if chosen_slot is None or chosen_slot >= len(cands):
+        return None, decision
+    return raw[chosen_slot]["idx"], decision
 
 
 def _act_on_index(page, dom_idx: int, step: dict) -> bool:
@@ -267,8 +309,6 @@ def _run_episode(page, site: dict, strategy: str, embedder, dqn_model, top_k: in
                  mutate: bool) -> EpisodeRecord:
     t0 = time.time()
     _goto(page, site["url"])
-    # Clear any persisted state (e.g. TodoMVC keeps todos in localStorage across reloads),
-    # otherwise a success check can spuriously pass on leftovers from a prior episode.
     try:
         page.evaluate("() => { try { localStorage.clear(); sessionStorage.clear(); } catch(e){} }")
         _goto(page, site["url"])
@@ -279,7 +319,9 @@ def _run_episode(page, site: dict, strategy: str, embedder, dqn_model, top_k: in
 
     retries = 0
     steps_done = 0
-    for step in site["steps"]:
+    heal_decisions = []
+
+    for step_idx, step in enumerate(site["steps"]):
         acted = False
         if strategy == "static":
             from eval.baselines import find_static
@@ -297,10 +339,14 @@ def _run_episode(page, site: dict, strategy: str, embedder, dqn_model, top_k: in
                     acted = False
             if not acted:
                 retries += 1
-        else:  # healing (dqn / hybrid / heuristic)
-            dom_idx, _ = _pick_healing(
+        else:  # healing strategies
+            dom_idx, decision = _pick_healing(
                 page, step, embedder, dqn_model, strategy=strategy, top_k=top_k
             )
+            decision["step_idx"] = step_idx
+            decision["step_role"] = step.get("role", "")
+            decision["expect_id"] = step.get("expect_id", "")
+            heal_decisions.append(decision)
             if dom_idx is not None:
                 acted = _act_on_index(page, dom_idx, step)
             if not acted:
@@ -309,7 +355,6 @@ def _run_episode(page, site: dict, strategy: str, embedder, dqn_model, top_k: in
             steps_done += 1
         page.wait_for_timeout(150)
 
-    # success check
     success = False
     try:
         page.wait_for_selector(site["success_selector"], timeout=2000)
@@ -325,6 +370,7 @@ def _run_episode(page, site: dict, strategy: str, embedder, dqn_model, top_k: in
         retries=retries,
         reward=(10.0 if success else -1.0) - 0.1 * retries,
         wall_time_s=time.time() - t0,
+        heal_decisions=heal_decisions if heal_decisions else None,
     )
 
 
@@ -369,9 +415,25 @@ def run(site_name: str, strategy: str, cfg, mutate_mode: str, headed: bool):
     results_dir.mkdir(parents=True, exist_ok=True)
     out = results_dir / f"eval_{site_name}_{strategy}.json"
     with open(out, "w", encoding="utf-8") as fh:
-        json.dump(summary, fh, indent=2)
-    print(json.dumps(summary, indent=2))
+        json.dump(_sanitise_json(summary), fh, indent=2)
+    print(json.dumps(_sanitise_json(summary), indent=2))
     print(f"-> {out}")
+
+    # Write per-episode healing decision trace for the debug panel.
+    if strategy != "static":
+        debug_records = []
+        for ep_idx, rec in enumerate(acc.records):
+            debug_records.append({
+                "episode": ep_idx,
+                "success": rec.success,
+                "mutated": rec.mutated,
+                "heal_decisions": rec.heal_decisions or [],
+            })
+        debug_out = results_dir / f"eval_{site_name}_{strategy}_debug.json"
+        with open(debug_out, "w", encoding="utf-8") as fh:
+            json.dump(_sanitise_json(debug_records), fh, indent=2)
+        print(f"-> {debug_out}  (healing debug trace)")
+
     return summary
 
 

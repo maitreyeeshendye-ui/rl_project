@@ -293,6 +293,103 @@ def plot_summary(results_dir: Path):
     print(f"-> {out}")
 
 
+def plot_ablation(results_dir: Path):
+    """Bar chart comparing success rate and convergence across ablation conditions.
+
+    Reads results/ablation_{condition}_{seed}.json files written by run_ablations.py.
+    Groups by condition, computes mean ± std over seeds.
+    Also writes results/ablation_table.csv for easy paper table copy-paste.
+    """
+    import csv as _csv
+    files = sorted(results_dir.glob("ablation_*.json"))
+    if not files:
+        print("[skip] no ablation_*.json files (run scripts/run_ablations.py)")
+        return
+
+    from collections import defaultdict
+    by_condition = defaultdict(list)
+    for f in files:
+        # filename: ablation_{condition}_{seed}.json
+        stem = f.stem  # e.g. ablation_base_42
+        parts = stem.split("_", 2)
+        if len(parts) < 3:
+            continue
+        condition = parts[1]
+        try:
+            data = json.loads(f.read_text())
+            by_condition[condition].append(data)
+        except Exception:
+            pass
+
+    if not by_condition:
+        print("[skip] ablation files present but couldn't parse any")
+        return
+
+    # Preferred display order
+    order = ["base", "recurrent", "icm", "multitask", "all", "heuristic_only"]
+    conditions = [c for c in order if c in by_condition]
+    conditions += [c for c in by_condition if c not in order]
+
+    means_sr, stds_sr = [], []
+    means_conv, stds_conv = [], []
+    table_rows = []
+
+    for cond in conditions:
+        records = by_condition[cond]
+        sr_vals = [r.get("task_success_rate", 0.0) for r in records if r]
+        conv_vals = [r.get("convergence_step", -1) for r in records if r]
+        conv_vals = [v for v in conv_vals if v >= 0]
+        m_sr = float(np.mean(sr_vals)) if sr_vals else 0.0
+        s_sr = float(np.std(sr_vals)) if len(sr_vals) > 1 else 0.0
+        m_conv = float(np.mean(conv_vals)) if conv_vals else float("nan")
+        s_conv = float(np.std(conv_vals)) if len(conv_vals) > 1 else 0.0
+        means_sr.append(m_sr); stds_sr.append(s_sr)
+        means_conv.append(m_conv); stds_conv.append(s_conv)
+        table_rows.append({
+            "condition": cond, "n_seeds": len(records),
+            "task_success_mean": round(m_sr, 3), "task_success_std": round(s_sr, 3),
+            "convergence_step_mean": round(m_conv, 1) if not np.isnan(m_conv) else "n/a",
+        })
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+    fig.suptitle("Ablation Study — Contribution of Each Component", fontsize=13)
+
+    x = np.arange(len(conditions))
+    w = 0.6
+    ax1.bar(x, means_sr, width=w, yerr=stds_sr, capsize=4,
+            color="#4b8bf5", alpha=0.85, label="mean±std")
+    ax1.set_xticks(x); ax1.set_xticklabels(conditions, rotation=20, ha="right", fontsize=9)
+    ax1.set_ylim(0, 1.05); ax1.set_ylabel("task success rate"); ax1.set_title("(a) Success Rate")
+    ax1.grid(axis="y", alpha=0.3)
+
+    conv_finite = [v if not np.isnan(v) else 0 for v in means_conv]
+    conv_err = [s if not np.isnan(means_conv[i]) else 0 for i, s in enumerate(stds_conv)]
+    ax2.bar(x, conv_finite, width=w, yerr=conv_err, capsize=4,
+            color="#35c26b", alpha=0.85)
+    ax2.set_xticks(x); ax2.set_xticklabels(conditions, rotation=20, ha="right", fontsize=9)
+    ax2.set_ylabel("convergence step"); ax2.set_title("(b) Convergence Speed (lower = faster)")
+    ax2.grid(axis="y", alpha=0.3)
+
+    fig.tight_layout()
+    out_png = results_dir / "ablation_comparison.png"
+    fig.savefig(out_png, dpi=130, bbox_inches="tight")
+    plt.close(fig)
+    print(f"-> {out_png}")
+
+    out_csv = results_dir / "ablation_table.csv"
+    with open(out_csv, "w", newline="", encoding="utf-8") as fh:
+        writer = _csv.DictWriter(fh, fieldnames=list(table_rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(table_rows)
+    print(f"-> {out_csv}")
+    print("\n  Ablation table:")
+    print(f"  {'condition':20s}  {'seeds':5s}  {'success':8s}  {'±':6s}  conv_step")
+    for r in table_rows:
+        print(f"  {r['condition']:20s}  {r['n_seeds']:5d}  "
+              f"{r['task_success_mean']:8.3f}  {r['task_success_std']:<6.3f}  "
+              f"{r['convergence_step_mean']}")
+
+
 def main():
     cfg = load_config()
     results_dir = Path(cfg["eval"]["results_dir"])
@@ -301,6 +398,7 @@ def main():
     plot_algo_comparison(results_dir)
     plot_heal_comparison(results_dir)
     plot_eval_comparison(results_dir)
+    plot_ablation(results_dir)
     plot_summary(results_dir)
 
 

@@ -63,6 +63,23 @@ def _todo_page() -> List[Element]:
     ]
 
 
+def _checkout_page() -> List[Element]:
+    """Simulated e-commerce checkout: fill email, fill card number, click confirm."""
+    return [
+        Element(ref="email",   tag="input",  text="Email address", elem_id="checkout-email",
+                css_class="form-control input-email", parent="form", depth=2, x=0.5, y=0.25),
+        Element(ref="card",    tag="input",  text="Card number",   elem_id="checkout-card",
+                css_class="form-control input-card", parent="form", depth=2, x=0.5, y=0.42),
+        Element(ref="confirm", tag="button", text="Place Order",   elem_id="checkout-submit",
+                css_class="btn btn-primary btn-confirm", parent="form", depth=2, x=0.5, y=0.60),
+        # distractors
+        Element(ref="back",    tag="a",      text="Back to cart",  elem_id="back-to-cart",
+                css_class="btn btn-link", parent="form", depth=2, x=0.2, y=0.75),
+        Element(ref="promo",   tag="input",  text="Promo code",    elem_id="promo-code",
+                css_class="form-control input-promo", parent="form", depth=2, x=0.5, y=0.85),
+    ]
+
+
 TASKS = {
     "login": Task(
         name="login",
@@ -79,6 +96,15 @@ TASKS = {
         subgoals=[
             SubGoal("newtodo", "type"),
             SubGoal("toggle", "click"),
+        ],
+    ),
+    "checkout": Task(
+        name="checkout",
+        elements=_checkout_page(),
+        subgoals=[
+            SubGoal("email",   "type"),
+            SubGoal("card",    "type"),
+            SubGoal("confirm", "click"),
         ],
     ),
 }

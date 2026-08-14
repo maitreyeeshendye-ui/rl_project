@@ -6,11 +6,20 @@ seed: 42
 env:
   # Number of candidate elements exposed to the agent per step (bounded action space).
   top_k: 15
-  # Interaction types the agent can choose from.
+  # Interaction types — single source of truth; features.py reads this list at import time.
   actions: [click, type, scroll, wait, back, refresh]
   max_steps: 40            # episode horizon
   embed_dim: 32            # dimensionality of text embedding features
   use_sentence_transformers: false  # false -> deterministic hashing embedding (offline, fast)
+  # Tasks the navigation agent is trained on (order is arbitrary — sampled uniformly).
+  task_names: [login, add_todo, checkout]
+  # Reward shaping — all values in one place so ablations can tweak them cleanly.
+  reward:
+    time_penalty: -0.02    # charged every step
+    wrong: -0.1            # wrong element or wrong interaction
+    exception: -0.5        # semantically invalid action (e.g. type on non-input)
+    subgoal: 1.0           # completing one sub-goal
+    task_complete: 10.0    # bonus on final sub-goal (task success)
 
 mutations:
   # Probability each mutation operator fires when the schedule reaches full difficulty.
@@ -31,8 +40,31 @@ ppo:
   batch_size: 256
   gamma: 0.99
   ent_coef: 0.01
+  # Policy class: "MlpPolicy" for flat MLP, "MlpLstmPolicy" for RecurrentPPO (sb3_contrib).
+  policy: "MlpPolicy"
+  lstm_hidden_size: 64     # used only when policy == MlpLstmPolicy
+  n_lstm_layers: 1         # used only when policy == MlpLstmPolicy
+  # Intrinsic Curiosity Module — set use_icm: true to enable.
+  use_icm: false
+  icm_beta: 0.01           # scale factor applied to the ICM intrinsic bonus
   checkpoint_dir: models/ppo
   tensorboard_dir: runs/ppo
+
+a2c:
+  learning_rate: 0.0007
+  gamma: 0.99
+  ent_coef: 0.01
+  tensorboard_dir: runs/compare/A2C
+
+sac:
+  total_timesteps: 200000
+  learning_rate: 0.0003
+  buffer_size: 100000
+  batch_size: 256
+  gamma: 0.99
+  tau: 0.005
+  checkpoint_dir: models/sac
+  tensorboard_dir: runs/compare/SAC
 
 dqn_heal:
   total_timesteps: 50000
@@ -41,12 +73,20 @@ dqn_heal:
   batch_size: 128
   gamma: 0.95
   exploration_fraction: 0.3
+  learning_starts: 1000
   n_train_samples: 20000
   n_eval_samples: 4000
   checkpoint_dir: models/dqn_heal
+  tensorboard_dir: runs/dqn_heal
 
 eval:
   sites: [saucedemo, todomvc, herokuapp]
   episodes_per_site: 30
   headless: true
   results_dir: results
+
+ablation:
+  n_seeds: 3
+  timesteps_per_run: 50000   # shorter budget; good enough to show relative ordering
+  # Conditions: each is a named config overlay applied on top of the base config.
+  conditions: [base, recurrent, icm, multitask, all, heuristic_only]

@@ -27,30 +27,29 @@ import numpy as np
 from common import load_config, set_seed
 
 ALGO_SPECS = {
-    "PPO": {"discrete": False},
-    "A2C": {"discrete": False},
-    "DQN": {"discrete": True},
-    "RANDOM": {"discrete": False},  # baseline, no training
+    "PPO":          {"discrete": False, "continuous": False},
+    "A2C":          {"discrete": False, "continuous": False},
+    "DQN":          {"discrete": True,  "continuous": False},
+    "RecurrentPPO": {"discrete": False, "continuous": False},
+    "SAC":          {"discrete": False, "continuous": True},
+    "RANDOM":       {"discrete": False, "continuous": False},
 }
 
 
-def _train_one(name: str, cfg, timesteps: int, out_dir: Path):
-    from stable_baselines3 import PPO, A2C, DQN
-    from stable_baselines3.common.monitor import Monitor
-    from agents.env_factory import make_nav_env
-
 def _train_one(name: str, cfg, timesteps: int, out_dir: Path, seed: int):
-    from stable_baselines3 import PPO, A2C, DQN
+    from stable_baselines3 import PPO, A2C, DQN, SAC
     from stable_baselines3.common.monitor import Monitor
     from agents.env_factory import make_nav_env
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    discrete = ALGO_SPECS[name]["discrete"]
-    env = make_nav_env(cfg, curriculum=True, seed=seed, discrete=discrete)
+    spec = ALGO_SPECS[name]
+    env = make_nav_env(cfg, curriculum=True, seed=seed,
+                       discrete=spec["discrete"], continuous=spec["continuous"])
     env = Monitor(env, filename=str(out_dir / "monitor.csv"))
 
+    tb_base = Path("runs/compare")
+
     if name == "RANDOM":
-        # Measure random-policy returns over the same budget (no learning).
         obs, _ = env.reset(seed=seed)
         steps = 0
         while steps < timesteps:
@@ -62,29 +61,52 @@ def _train_one(name: str, cfg, timesteps: int, out_dir: Path, seed: int):
         print(f"    RANDOM baseline: {steps} steps logged")
         return
 
-    common_kw = dict(seed=seed, verbose=0)
+    common_kw = dict(seed=seed, verbose=0, tensorboard_log=str(tb_base / name))
     if name == "PPO":
         model = PPO("MlpPolicy", env, learning_rate=cfg["ppo"]["learning_rate"],
                     n_steps=cfg["ppo"]["n_steps"], batch_size=cfg["ppo"]["batch_size"],
                     gamma=cfg["ppo"]["gamma"], ent_coef=cfg["ppo"]["ent_coef"], **common_kw)
+    elif name == "RecurrentPPO":
+        from sb3_contrib import RecurrentPPO
+        model = RecurrentPPO(
+            "MlpLstmPolicy", env, learning_rate=cfg["ppo"]["learning_rate"],
+            n_steps=cfg["ppo"]["n_steps"], batch_size=cfg["ppo"]["batch_size"],
+            gamma=cfg["ppo"]["gamma"], ent_coef=cfg["ppo"]["ent_coef"],
+            policy_kwargs=dict(
+                lstm_hidden_size=cfg["ppo"]["lstm_hidden_size"],
+                n_lstm_layers=cfg["ppo"]["n_lstm_layers"],
+            ),
+            **common_kw)
     elif name == "A2C":
-        model = A2C("MlpPolicy", env, learning_rate=cfg["ppo"]["learning_rate"],
-                    gamma=cfg["ppo"]["gamma"], ent_coef=cfg["ppo"]["ent_coef"], **common_kw)
+        a2c_cfg = cfg.get("a2c", cfg["ppo"])
+        model = A2C("MlpPolicy", env, learning_rate=a2c_cfg["learning_rate"],
+                    gamma=a2c_cfg["gamma"], ent_coef=a2c_cfg["ent_coef"], **common_kw)
     elif name == "DQN":
         model = DQN("MlpPolicy", env, learning_rate=cfg["dqn_heal"]["learning_rate"],
-                    buffer_size=50000, learning_starts=1000, batch_size=128,
-                    gamma=cfg["ppo"]["gamma"], exploration_fraction=0.3, **common_kw)
+                    buffer_size=cfg["dqn_heal"]["buffer_size"],
+                    learning_starts=cfg["dqn_heal"].get("learning_starts", 1000),
+                    batch_size=cfg["dqn_heal"]["batch_size"],
+                    gamma=cfg["ppo"]["gamma"],
+                    exploration_fraction=cfg["dqn_heal"]["exploration_fraction"],
+                    **common_kw)
+    elif name == "SAC":
+        model = SAC("MlpPolicy", env, learning_rate=cfg["sac"]["learning_rate"],
+                    buffer_size=cfg["sac"]["buffer_size"],
+                    batch_size=cfg["sac"]["batch_size"],
+                    gamma=cfg["sac"]["gamma"], tau=cfg["sac"]["tau"], **common_kw)
     else:
-        raise ValueError(name)
+        raise ValueError(f"Unknown algorithm: {name}")
 
     print(f"    training {name} (seed {seed}) for {timesteps} steps...")
     model.learn(total_timesteps=timesteps, progress_bar=True)
     model.save(str(out_dir / "model.zip"))
 
 
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--algos", nargs="+", default=["PPO", "A2C", "DQN", "RANDOM"],
+    parser.add_argument("--algos", nargs="+",
+                        default=["PPO", "A2C", "DQN", "RANDOM"],
                         choices=list(ALGO_SPECS))
     parser.add_argument("--timesteps", type=int, default=None)
     parser.add_argument("--seeds", nargs="+", type=int, default=None,
@@ -102,8 +124,6 @@ def main():
         print(f"\n=== {name} ===")
         for seed in seeds:
             set_seed(seed)
-            # single seed -> write directly under the algo dir (back-compat with old plots);
-            # multiple seeds -> write under seed<N>/ subdirs for aggregation.
             out = base / name if len(seeds) == 1 else base / name / f"seed{seed}"
             _train_one(name, cfg, timesteps, out, seed)
 

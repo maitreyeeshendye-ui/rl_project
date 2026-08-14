@@ -18,8 +18,29 @@ from env.mutations import Element
 # Tags the agent may encounter; anything else falls into the last "other" bucket.
 TAGS = ["button", "input", "a", "div", "h1", "span", "select", "other"]
 
-# Interaction types (kept in sync with config.yaml env.actions ordering intent).
-INTERACTIONS = ["click", "type", "scroll", "wait", "back", "refresh"]
+
+def _load_interactions() -> List[str]:
+    """Load interaction list from config.yaml — single source of truth."""
+    try:
+        from common import load_config
+        return list(load_config()["env"]["actions"])
+    except Exception:
+        return ["click", "type", "scroll", "wait", "back", "refresh"]
+
+
+# Lazily populated on first access so imports work before config exists.
+_INTERACTIONS_CACHE: Optional[List[str]] = None
+
+
+def get_interactions() -> List[str]:
+    global _INTERACTIONS_CACHE
+    if _INTERACTIONS_CACHE is None:
+        _INTERACTIONS_CACHE = _load_interactions()
+    return _INTERACTIONS_CACHE
+
+
+# Module-level alias kept for backwards compatibility with existing imports.
+INTERACTIONS = get_interactions()
 
 
 class Embedder:

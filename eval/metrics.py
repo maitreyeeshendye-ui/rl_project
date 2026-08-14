@@ -6,7 +6,7 @@ plus learning convergence helpers.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 import numpy as np
 
@@ -20,6 +20,8 @@ class EpisodeRecord:
     retries: int                  # wrong/exception actions before success
     reward: float
     wall_time_s: float
+    # Optional per-step healing decision trace (populated by playwright_eval in debug mode).
+    heal_decisions: Optional[List[dict]] = field(default=None, repr=False)
 
 
 @dataclass

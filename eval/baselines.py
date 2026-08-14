@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Optional
 
 
-def find_static(page, selector: str, timeout_ms: int = 1500) -> Optional[object]:
+def find_static(page, selector: str) -> Optional[object]:
     """Return the element handle for a fixed selector, or None if it no longer matches."""
     try:
         el = page.query_selector(selector)

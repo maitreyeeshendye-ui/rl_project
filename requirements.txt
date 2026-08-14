@@ -1,6 +1,7 @@
 # Core RL / ML  (Python 3.14 compatible)
 torch>=2.9
 stable-baselines3>=2.9
+sb3-contrib>=2.9          # RecurrentPPO (MlpLstmPolicy)
 gymnasium>=1.0
 numpy>=2.0
 
@@ -20,3 +21,8 @@ matplotlib>=3.9
 pyyaml>=6.0
 tqdm>=4.66
 rich>=13.0        # required by SB3 progress_bar=True
+
+# Live training dashboard
+fastapi>=0.111
+uvicorn>=0.30
+websockets>=12.0

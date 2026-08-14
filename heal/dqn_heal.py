@@ -64,7 +64,7 @@ class HealBanditEnv(gym.Env if gym is not None else object):
         correct = int(action) == int(self.y[self._i])
         reward = 1.0 if correct else -1.0
         obs = self.X[self._i].reshape(-1).astype(np.float32)
-        return obs, reward, True, False, {"correct": correct}
+        return obs, reward, True, False, {"correct": correct, "is_success": correct}
 
 
 def _build_datasets(cfg) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -105,6 +105,8 @@ def train(cfg, timesteps: Optional[int] = None):
     print(f"heal dataset: train={len(Xtr)} eval={len(Xte)} top_k={Xtr.shape[1]}")
 
     env = HealBanditEnv(Xtr, ytr, seed=cfg["seed"])
+    tb_dir = Path(cfg["dqn_heal"].get("tensorboard_dir", "runs/dqn_heal"))
+    tb_dir.mkdir(parents=True, exist_ok=True)
     model = DQN(
         "MlpPolicy",
         env,
@@ -113,7 +115,9 @@ def train(cfg, timesteps: Optional[int] = None):
         batch_size=cfg["dqn_heal"]["batch_size"],
         gamma=cfg["dqn_heal"]["gamma"],
         exploration_fraction=cfg["dqn_heal"]["exploration_fraction"],
+        learning_starts=cfg["dqn_heal"].get("learning_starts", 1000),
         seed=cfg["seed"],
+        tensorboard_log=str(tb_dir),
         verbose=1,
     )
     ts = timesteps or cfg["dqn_heal"]["total_timesteps"]
