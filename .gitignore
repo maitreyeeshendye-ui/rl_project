@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env311/
+
+# Artifacts
+models/
+runs/
+results/
+*.zip
+*.pt
+*.pkl
+*.log
+
+# OS
+.DS_Store
+Thumbs.db

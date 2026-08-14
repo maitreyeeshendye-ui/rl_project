@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Self-Healing UI Test — Live Demo</title>
+<style>
+  :root {
+    --bg:#0f1420; --panel:#182031; --line:#2a3450; --ink:#e6ecf7;
+    --muted:#8794ad; --ok:#35c26b; --bad:#f0555f; --accent:#4b8bf5; --warn:#e0a53b;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,Segoe UI,Roboto,sans-serif;
+         background:var(--bg); color:var(--ink); padding:26px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 18px; font-size:14px; }
+  .topbar { display:flex; align-items:center; gap:14px; margin-bottom:18px; flex-wrap:wrap; }
+  select { background:#212c44; color:var(--ink); border:1px solid var(--line);
+           border-radius:8px; padding:8px 10px; font-size:14px; }
+  .grid { display:grid; grid-template-columns:400px 1fr; gap:22px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px; }
+  .card h2 { font-size:15px; margin:0 0 16px; letter-spacing:.3px; }
+
+  /* generic app-under-test styling */
+  .app-title { font-size:19px; font-weight:700; text-align:center; margin-bottom:16px; }
+  .app label { display:block; font-size:12px; color:var(--muted); margin:11px 0 5px; }
+  .app input[type=text], .app input[type=password], .app input[type=email], .app select.field {
+    width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--line);
+    background:#0d1220; color:var(--ink); font-size:14px; }
+  .app .primary { margin-top:16px; width:100%; padding:11px; border:0; border-radius:8px;
+    background:var(--accent); color:#fff; font-size:15px; font-weight:600; cursor:pointer; }
+  .app .row { display:flex; gap:10px; }
+  .app .row > * { flex:1; }
+  .app .toolbar { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+  .app .toolbar button { padding:8px 12px; border-radius:7px; border:1px solid var(--line);
+    background:#212c44; color:var(--ink); cursor:pointer; font-size:13px; }
+  .app table { width:100%; border-collapse:collapse; font-size:13px; margin-top:6px; }
+  .app th, .app td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); }
+  .app .sidebar { display:flex; gap:8px; margin-bottom:12px; }
+  .app .sidebar a { color:var(--muted); font-size:13px; text-decoration:none;
+    padding:6px 8px; border-radius:6px; background:#0d1220; }
+  .app .step { font-size:12px; color:var(--muted); margin-bottom:10px; }
+  .app-result { margin-top:12px; text-align:center; font-weight:600; min-height:20px; }
+
+  .controls { margin-top:20px; display:flex; gap:10px; }
+  .controls button { flex:1; padding:10px; border-radius:8px; border:1px solid var(--line);
+    background:#212c44; color:var(--ink); cursor:pointer; font-size:13px; font-weight:600; }
+  .controls button.break { background:#3a2330; border-color:#5a2f42; color:#ffb3c0; }
+  .badge { display:inline-block; font-size:11px; padding:2px 8px; border-radius:20px;
+    background:#243; color:var(--ok); }
+  .badge.broken { background:#3a2330; color:#ffb3c0; }
+
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .strat { border:1px solid var(--line); border-radius:10px; padding:16px; background:#12192a; }
+  .strat h3 { margin:0 0 6px; font-size:14px; }
+  .strat .tag { font-size:11px; color:var(--muted); }
+  .status { font-size:24px; font-weight:800; margin:12px 0 6px; }
+  .status.ok { color:var(--ok); } .status.bad { color:var(--bad); } .status.idle { color:var(--muted); }
+  .detail { font-size:12px; color:var(--muted); min-height:34px; }
+  #log { margin-top:16px; background:#0b0f1a; border:1px solid var(--line); border-radius:10px;
+    padding:12px 14px; font-family:ui-monospace,Consolas,monospace; font-size:12.5px;
+    height:210px; overflow-y:auto; white-space:pre-wrap; line-height:1.55; }
+  .t { color:var(--muted); } .l-ok { color:var(--ok); } .l-bad { color:var(--bad); }
+  .l-warn { color:var(--warn); } .l-accent { color:var(--accent); }
+</style>
+</head>
+<body>
+  <h1>Self-Healing UI Test Automation</h1>
+  <p class="sub">Traditional tests use fixed locators and break when the UI changes.
+     The self-healing agent re-finds the element and recovers — shown here across several app UIs.</p>
+
+  <div class="topbar">
+    <label style="color:var(--muted);font-size:13px;">App under test:</label>
+    <select id="ui-picker" onchange="loadUI(this.value)"></select>
+    <span id="ui-state" class="badge">UI: original</span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2 id="app-heading">Web app under test</h2>
+      <div id="app" class="app"></div>
+      <div class="controls">
+        <button class="break" onclick="breakUI()">💥 Break the UI</button>
+        <button onclick="resetUI()">↺ Reset</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Test run — traditional vs self-healing</h2>
+      <div class="cols">
+        <div class="strat">
+          <h3>🧱 Traditional script</h3>
+          <div class="tag" id="static-tag">fixed locator</div>
+          <div class="status idle" id="static-status">— idle —</div>
+          <div class="detail" id="static-detail">Waiting to run.</div>
+        </div>
+        <div class="strat">
+          <h3>🧠 Self-healing agent</h3>
+          <div class="tag">matches by tag · text · attributes</div>
+          <div class="status idle" id="heal-status">— idle —</div>
+          <div class="detail" id="heal-detail">Waiting to run.</div>
+        </div>
+      </div>
+      <div id="log"></div>
+    </div>
+  </div>
+
+<script>
+/* =========================================================================
+   Each UI defines: label, the app's inner HTML, the TARGET action element
+   (the locator the test was written against), and a mutate() that changes it.
+   The static vs healing strategies are generic and operate on `target`.
+   ========================================================================= */
+const UIS = {
+  login: {
+    label: "1 · Login page (warm-up)",
+    heading: "Swag Labs — Login",
+    target: { id:"login-button", text:"Login", tag:"button" },
+    html: `
+      <div class="app-title">Swag Labs</div>
+      <label>Username</label><input type="text" id="user-name" placeholder="Username"/>
+      <label>Password</label><input type="password" id="password" placeholder="Password"/>
+      <button class="primary" id="login-button">Login</button>
+      <div class="app-result" id="app-result"></div>`,
+    mutate: () => {
+      const b = el("login-button"); if (b){ b.id="login-button-947"; b.textContent="Sign In"; }
+      const u = el("user-name"); if (u) u.placeholder="Email";
+      return "button 'Login' → 'Sign In', id → login-button-947";
+    }
+  },
+
+  checkout: {
+    label: "2 · E-commerce checkout",
+    heading: "Checkout",
+    target: { id:"place-order", text:"Place Order", tag:"button" },
+    html: `
+      <div class="app-title">Checkout</div>
+      <div class="step">Step 3 of 3 — Payment</div>
+      <table>
+        <tr><th>Item</th><th>Qty</th><th>Price</th></tr>
+        <tr><td>Backpack</td><td>1</td><td>$29.99</td></tr>
+        <tr><td>Bike light</td><td>2</td><td>$19.98</td></tr>
+      </table>
+      <label>Card number</label><input type="text" id="card-number" placeholder="4242 4242 4242 4242"/>
+      <div class="row">
+        <div><label>Expiry</label><input type="text" id="card-exp" placeholder="MM/YY"/></div>
+        <div><label>CVC</label><input type="text" id="card-cvc" placeholder="123"/></div>
+      </div>
+      <button class="primary" id="place-order">Place Order</button>
+      <div class="app-result" id="app-result"></div>`,
+    mutate: () => {
+      const b = el("place-order"); if (b){ b.id="btn-confirm-purchase"; b.textContent="Confirm & Pay"; }
+      return "button 'Place Order' → 'Confirm & Pay', id → btn-confirm-purchase";
+    }
+  },
+
+  admin: {
+    label: "3 · Admin dashboard",
+    heading: "Admin — Users",
+    target: { id:"add-user", text:"Add User", tag:"button" },
+    html: `
+      <div class="app-title">User Management</div>
+      <div class="sidebar"><a>Dashboard</a><a>Users</a><a>Reports</a><a>Settings</a></div>
+      <div class="toolbar">
+        <input type="text" id="search" placeholder="Search users…" style="flex:2"/>
+        <button id="add-user">Add User</button>
+        <button id="export">Export</button>
+      </div>
+      <table>
+        <tr><th>Name</th><th>Role</th><th>Status</th></tr>
+        <tr><td>A. Kumar</td><td>Admin</td><td>Active</td></tr>
+        <tr><td>R. Jansen</td><td>Editor</td><td>Active</td></tr>
+      </table>
+      <div class="app-result" id="app-result"></div>`,
+    mutate: () => {
+      const b = el("add-user"); if (b){ b.id="btn-new-user"; b.textContent="＋ New"; }
+      const e = el("export"); if (e){ e.textContent="Download CSV"; }
+      return "button 'Add User' → '＋ New', id → btn-new-user; toolbar restructured";
+    }
+  },
+
+  signup: {
+    label: "4 · Signup / settings form",
+    heading: "Create your account",
+    target: { id:"create-account", text:"Create account", tag:"button" },
+    html: `
+      <div class="app-title">Create account</div>
+      <label>Full name</label><input type="text" id="full-name" placeholder="Jane Doe"/>
+      <label>Email</label><input type="email" id="email" placeholder="jane@example.com"/>
+      <div class="row">
+        <div><label>Password</label><input type="password" id="pw1" placeholder="••••••"/></div>
+        <div><label>Confirm</label><input type="password" id="pw2" placeholder="••••••"/></div>
+      </div>
+      <label>Plan</label>
+      <select class="field" id="plan"><option>Free</option><option>Pro</option><option>Team</option></select>
+      <button class="primary" id="create-account">Create account</button>
+      <div class="app-result" id="app-result"></div>`,
+    mutate: () => {
+      const b = el("create-account"); if (b){ b.id="signup-submit"; b.textContent="Sign Up"; }
+      const n = el("full-name"); if (n) n.placeholder="Your name";
+      return "button 'Create account' → 'Sign Up', id → signup-submit";
+    }
+  }
+};
+
+/* ---- state ---- */
+let currentKey = "login";
+function el(id){ return document.getElementById(id); }
+function ui(){ return UIS[currentKey]; }
+
+function stamp(){ return new Date().toLocaleTimeString(); }
+function log(msg, cls){
+  const box = el("log"); const line = document.createElement("div");
+  line.innerHTML = `<span class="t">[${stamp()}]</span> <span class="${cls||''}">${msg}</span>`;
+  box.appendChild(line); box.scrollTop = box.scrollHeight;
+}
+function setStatus(which, kind, big, detail){
+  el(which+"-status").className = "status "+kind;
+  el(which+"-status").textContent = big;
+  el(which+"-detail").textContent = detail;
+}
+function markDone(msg){
+  const r = el("app-result"); if(!r) return;
+  r.textContent = "✅ " + (msg || "Action completed");
+  r.style.color = "#35c26b";
+}
+
+/* ---- load / reset a UI ---- */
+function loadUI(key){
+  currentKey = key;
+  el("app").innerHTML = ui().html;
+  el("app-heading").textContent = ui().heading;
+  el("static-tag").innerHTML = "fixed locator <code>#"+ui().target.id+"</code>";
+  const badge = el("ui-state"); badge.textContent="UI: original"; badge.className="badge";
+  setStatus("static","idle","— idle —","Waiting to run.");
+  setStatus("heal","idle","— idle —","Waiting to run.");
+  log("Loaded UI: "+ui().label, "l-accent");
+}
+function resetUI(){ loadUI(currentKey); log("UI reset to original.", "l-accent"); }
+
+function breakUI(){
+  const desc = ui().mutate();
+  const badge = el("ui-state"); badge.textContent="UI: CHANGED"; badge.className="badge broken";
+  log("Developer changed the UI: "+desc, "l-warn");
+}
+
+/* ---- generic strategies (work for every UI) ---- */
+function runStatic(){
+  const spec = ui().target;
+  setStatus("static","idle","running…","Looking up #"+spec.id);
+  log("Traditional: querySelector('#"+spec.id+"')", "");
+  const node = el(spec.id);
+  if (node){
+    node.click(); markDone(spec.text);
+    setStatus("static","ok","✅ PASS","Found #"+spec.id+" and clicked it.");
+    log("Traditional: element found → clicked.", "l-ok");
+    return true;
+  }
+  setStatus("static","bad","❌ FAIL","ElementNotFound: #"+spec.id+" no longer exists.");
+  log("Traditional: ElementNotFound — the locator broke.", "l-bad");
+  return false;
+}
+
+const SYNONYMS = {
+  "Login":["sign in","log in"], "Place Order":["confirm & pay","pay","buy now"],
+  "Add User":["＋ new","new","create"], "Create account":["sign up","register","create"]
+};
+function scoreCandidate(node, spec){
+  const tag = node.tagName.toLowerCase();
+  const text = (node.textContent || node.value || "").trim().toLowerCase();
+  const id = node.id || "";
+  let s = 0;
+  if (tag === spec.tag) s += 0.35;
+  if (id === spec.id) s += 0.30;
+  else if (id && id.split("-")[0] === spec.id.split("-")[0]) s += 0.18;
+  if (text === spec.text.toLowerCase()) s += 0.30;
+  else if ((SYNONYMS[spec.text]||[]).includes(text)) s += 0.26;
+  return s;
+}
+function runHealing(){
+  const spec = ui().target;
+  setStatus("heal","idle","running…","Scoring candidate elements…");
+  log("Self-healing: original #"+spec.id+" missing — searching candidates.", "l-accent");
+  const nodes = Array.from(el("app").querySelectorAll("button,input[type=submit],a,[role=button]"));
+  let best=null, bestScore=-1;
+  nodes.forEach(n => { const sc=scoreCandidate(n, spec); if(sc>bestScore){bestScore=sc; best=n;} });
+  if (best && bestScore >= 0.3){
+    const label = (best.textContent || best.value || "").trim();
+    log(`Self-healing: best match '${label}' (id=${best.id||'—'}) score=${bestScore.toFixed(2)}`, "l-accent");
+    best.click(); markDone(label);
+    setStatus("heal","ok","✅ PASS",
+      `Recovered: matched '${label}' (was '${spec.text}') by tag+text similarity.`);
+    log("Self-healing: element re-identified → clicked. Test recovered.", "l-ok");
+    return true;
+  }
+  setStatus("heal","bad","❌ FAIL","No confident candidate found.");
+  log("Self-healing: no candidate above threshold.", "l-bad");
+  return false;
+}
+
+/* expose for the Python driver */
+window.__demo = { loadUI, resetUI, breakUI, runStatic, runHealing, log,
+                  listUIs: () => Object.keys(UIS) };
+
+/* init picker */
+(function init(){
+  const pick = el("ui-picker");
+  Object.entries(UIS).forEach(([k,v]) => {
+    const o=document.createElement("option"); o.value=k; o.textContent=v.label; pick.appendChild(o);
+  });
+  loadUI("login");
+  log("Demo ready. Pick an app, click 'Break the UI', then run the test.", "l-accent");
+})();
+</script>
+</body>
+</html>

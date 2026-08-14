@@ -1,0 +1,22 @@
+# Core RL / ML  (Python 3.14 compatible)
+torch>=2.9
+stable-baselines3>=2.9
+gymnasium>=1.0
+numpy>=2.0
+
+# DOM / parsing
+beautifulsoup4>=4.12
+lxml>=5.2
+
+# Semantic embeddings (optional at runtime; hashing fallback exists in agents/features.py)
+sentence-transformers>=2.7
+
+# Real-browser evaluation
+playwright>=1.44
+
+# Logging / plotting / config
+tensorboard>=2.16
+matplotlib>=3.9
+pyyaml>=6.0
+tqdm>=4.66
+rich>=13.0        # required by SB3 progress_bar=True

@@ -1,0 +1,52 @@
+# Global config for the hybrid RL self-healing UI test automation project.
+# Every script reads from here so experiments are reproducible.
+
+seed: 42
+
+env:
+  # Number of candidate elements exposed to the agent per step (bounded action space).
+  top_k: 15
+  # Interaction types the agent can choose from.
+  actions: [click, type, scroll, wait, back, refresh]
+  max_steps: 40            # episode horizon
+  embed_dim: 32            # dimensionality of text embedding features
+  use_sentence_transformers: false  # false -> deterministic hashing embedding (offline, fast)
+
+mutations:
+  # Probability each mutation operator fires when the schedule reaches full difficulty.
+  operators:
+    rename_text: 0.6
+    change_id: 0.6
+    reparent: 0.3
+    move_position: 0.3
+    add_modal: 0.2
+    add_confuser: 0.4      # extra plausible distractor control (noise, non-adversarial)
+  # Curriculum: fraction of training over which difficulty ramps 0 -> 1.
+  curriculum_fraction: 0.4
+
+ppo:
+  total_timesteps: 200000
+  learning_rate: 0.0003
+  n_steps: 2048
+  batch_size: 256
+  gamma: 0.99
+  ent_coef: 0.01
+  checkpoint_dir: models/ppo
+  tensorboard_dir: runs/ppo
+
+dqn_heal:
+  total_timesteps: 50000
+  learning_rate: 0.0005
+  buffer_size: 50000
+  batch_size: 128
+  gamma: 0.95
+  exploration_fraction: 0.3
+  n_train_samples: 20000
+  n_eval_samples: 4000
+  checkpoint_dir: models/dqn_heal
+
+eval:
+  sites: [saucedemo, todomvc, herokuapp]
+  episodes_per_site: 30
+  headless: true
+  results_dir: results
