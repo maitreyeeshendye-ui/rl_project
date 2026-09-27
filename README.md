@@ -271,7 +271,7 @@ Generates five figures saved to `results/`:
 
 ### Demo (`demo/`)
 
-`demo/index.html` is a fully self-contained HTML+JS page with four simulated app UIs (login, checkout, admin, signup). It exposes a `__demo` JavaScript object with `loadUI()`, `runStatic()`, `breakUI()`, and `runHealing()` methods. The Python driver `demo/run_demo.py` opens it in a headed Chromium window and drives the four-beat narrative — *pass → break → fail → recover* — via `page.evaluate()` calls. See `demo/README.md` for live presentation instructions.
+`demo/index.html` is a fully self-contained HTML+JS page with four simulated app UIs (login, checkout, admin, signup). It exposes a `__demo` JavaScript object with `loadUI()`, `runStatic()`, `breakUI()`, and `runHealing()` methods, and every step has an on-page button, so it can be driven entirely by clicking. The Python driver `demo/run_demo.py` opens it in a headed Chromium window and hands you the controls; pass `--auto` if you would rather it script the four-beat narrative — *pass → break → fail → recover* — itself, which also moves the healing decision into Python so you can demo the trained DQN. See `demo/README.md` for live presentation instructions.
 
 ---
 

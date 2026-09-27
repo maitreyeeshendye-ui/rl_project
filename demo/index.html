@@ -34,6 +34,21 @@
   .app .toolbar { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
   .app .toolbar button { padding:8px 12px; border-radius:7px; border:1px solid var(--line);
     background:#212c44; color:var(--ink); cursor:pointer; font-size:13px; }
+  .app .toolbar button.primary { background:var(--accent); color:#fff; border-color:var(--accent);
+    font-weight:600; }
+  .app .links { display:flex; gap:14px; margin-top:12px; }
+  .app .links a { color:var(--accent); font-size:12.5px; text-decoration:none; }
+  .app .check { display:flex; align-items:center; gap:7px; margin-top:12px; }
+  .app .check input { width:auto; }
+  .app .row2 { display:flex; gap:10px; margin-top:10px; }
+  .app .row2 > * { flex:1; }
+  .app .ghost { padding:9px; border-radius:8px; border:1px solid var(--line);
+    background:#212c44; color:var(--ink); cursor:pointer; font-size:13px; }
+  .app .banner { display:flex; align-items:center; gap:10px; margin-top:14px; padding:10px 12px;
+    border:1px solid #5a4a2a; border-radius:8px; background:#241f14; font-size:12.5px;
+    color:#e8d9b0; }
+  .app .banner button { padding:6px 10px; border-radius:6px; border:1px solid #6a5a30;
+    background:#3a3222; color:#f0e6c8; cursor:pointer; font-size:12px; }
   .app table { width:100%; border-collapse:collapse; font-size:13px; margin-top:6px; }
   .app th, .app td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); }
   .app .sidebar { display:flex; gap:8px; margin-bottom:12px; }
@@ -46,6 +61,12 @@
   .controls button { flex:1; padding:10px; border-radius:8px; border:1px solid var(--line);
     background:#212c44; color:var(--ink); cursor:pointer; font-size:13px; font-weight:600; }
   .controls button.break { background:#3a2330; border-color:#5a2f42; color:#ffb3c0; }
+  .runrow { display:flex; gap:10px; margin-bottom:18px; }
+  .runrow button { flex:1; padding:11px; border-radius:8px; border:1px solid var(--line);
+    background:#212c44; color:var(--ink); cursor:pointer; font-size:13.5px; font-weight:600; }
+  .runrow button.heal { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .runrow button:hover { filter:brightness(1.15); }
+  .runrow .hint { align-self:center; color:var(--muted); font-size:12px; }
   .badge { display:inline-block; font-size:11px; padding:2px 8px; border-radius:20px;
     background:#243; color:var(--ok); }
   .badge.broken { background:#3a2330; color:#ffb3c0; }
@@ -87,6 +108,10 @@
 
     <div class="card">
       <h2>Test run — traditional vs self-healing</h2>
+      <div class="runrow">
+        <button onclick="runStatic()">▶ Run traditional test</button>
+        <button class="heal" onclick="runHealing()">🧠 Run self-healing agent</button>
+      </div>
       <div class="cols">
         <div class="strat">
           <h3>🧱 Traditional script</h3>
@@ -120,13 +145,19 @@ const UIS = {
       <div class="app-title">Swag Labs</div>
       <label>Username</label><input type="text" id="user-name" placeholder="Username"/>
       <label>Password</label><input type="password" id="password" placeholder="Password"/>
+      <label class="check"><input type="checkbox" id="remember"/> Remember me</label>
+      <div class="links"><a id="forgot" href="#">Forgot password?</a><a id="signup-link" href="#">Sign up</a></div>
       <button class="primary" id="login-button">Login</button>
+      <div class="row2"><button class="ghost" id="cancel-login">Cancel</button></div>
       <div class="app-result" id="app-result"></div>`,
     mutate: () => {
-      const b = el("login-button"); if (b){ b.id="login-button-947"; b.textContent="Sign In"; }
-      const u = el("user-name"); if (u) u.placeholder="Email";
-      return "button 'Login' → 'Sign In', id → login-button-947";
-    }
+      const b = el("login-button");
+      if (b){ b.id = "login-button-947"; b.textContent = "Sign In"; }
+      const u = el("user-name"); if (u) u.placeholder = "Email";
+      return { desc: "button 'Login' → 'Sign In', id → login-button-947", newId: "login-button-947" };
+    },
+    confuser: () => `<div class="banner"><span>We use cookies to improve your experience.</span>
+        <button id="cookie-accept">Accept cookies</button></div>`
   },
 
   checkout: {
@@ -146,12 +177,20 @@ const UIS = {
         <div><label>Expiry</label><input type="text" id="card-exp" placeholder="MM/YY"/></div>
         <div><label>CVC</label><input type="text" id="card-cvc" placeholder="123"/></div>
       </div>
+      <label>Promo code</label>
+      <div class="row2"><input type="text" id="promo" placeholder="Optional"/>
+        <button class="ghost" id="apply-promo">Apply</button></div>
       <button class="primary" id="place-order">Place Order</button>
+      <div class="links"><a id="back-cart" href="#">Back to cart</a><a id="cancel-order" href="#">Cancel order</a></div>
       <div class="app-result" id="app-result"></div>`,
     mutate: () => {
-      const b = el("place-order"); if (b){ b.id="btn-confirm-purchase"; b.textContent="Confirm & Pay"; }
-      return "button 'Place Order' → 'Confirm & Pay', id → btn-confirm-purchase";
-    }
+      const b = el("place-order");
+      if (b){ b.id = "btn-confirm-purchase"; b.textContent = "Confirm & Pay"; }
+      return { desc: "button 'Place Order' → 'Confirm & Pay', id → btn-confirm-purchase (id fully replaced)",
+               newId: "btn-confirm-purchase" };
+    },
+    confuser: () => `<div class="banner"><span>Pay faster next time with a saved wallet.</span>
+        <button id="wallet-add">Add wallet</button></div>`
   },
 
   admin: {
@@ -163,8 +202,10 @@ const UIS = {
       <div class="sidebar"><a>Dashboard</a><a>Users</a><a>Reports</a><a>Settings</a></div>
       <div class="toolbar">
         <input type="text" id="search" placeholder="Search users…" style="flex:2"/>
-        <button id="add-user">Add User</button>
-        <button id="export">Export</button>
+        <button class="primary" id="add-user">Add User</button>
+        <button class="ghost" id="export">Export</button>
+        <button class="ghost" id="bulk-delete">Bulk delete</button>
+        <button class="ghost" id="refresh-users">Refresh</button>
       </div>
       <table>
         <tr><th>Name</th><th>Role</th><th>Status</th></tr>
@@ -173,10 +214,14 @@ const UIS = {
       </table>
       <div class="app-result" id="app-result"></div>`,
     mutate: () => {
-      const b = el("add-user"); if (b){ b.id="btn-new-user"; b.textContent="＋ New"; }
-      const e = el("export"); if (e){ e.textContent="Download CSV"; }
-      return "button 'Add User' → '＋ New', id → btn-new-user; toolbar restructured";
-    }
+      const b = el("add-user");
+      if (b){ b.id = "btn-new-user"; b.textContent = "＋ New"; }
+      const e = el("export"); if (e){ e.textContent = "Download CSV"; }
+      return { desc: "button 'Add User' → '＋ New', id → btn-new-user; sibling 'Export' → 'Download CSV'",
+               newId: "btn-new-user" };
+    },
+    confuser: () => `<div class="banner"><span>3 users are pending review.</span>
+        <button id="review-queue">Review queue</button></div>`
   },
 
   signup: {
@@ -193,18 +238,33 @@ const UIS = {
       </div>
       <label>Plan</label>
       <select class="field" id="plan"><option>Free</option><option>Pro</option><option>Team</option></select>
+      <label class="check"><input type="checkbox" id="terms"/> I accept the terms</label>
       <button class="primary" id="create-account">Create account</button>
+      <div class="row2"><button class="ghost" id="cancel-signup">Cancel</button></div>
+      <div class="links"><a id="signin-link" href="#">Already have an account? Sign in</a></div>
       <div class="app-result" id="app-result"></div>`,
     mutate: () => {
-      const b = el("create-account"); if (b){ b.id="signup-submit"; b.textContent="Sign Up"; }
-      const n = el("full-name"); if (n) n.placeholder="Your name";
-      return "button 'Create account' → 'Sign Up', id → signup-submit";
-    }
+      const b = el("create-account");
+      if (b){ b.id = "signup-submit"; b.textContent = "Sign Up"; }
+      const n = el("full-name"); if (n) n.placeholder = "Your name";
+      return { desc: "button 'Create account' → 'Sign Up', id → signup-submit", newId: "signup-submit" };
+    },
+    confuser: () => `<label class="check"><input type="checkbox" id="newsletter"/>
+        Send me product updates</label>`
   }
 };
 
+/* Candidate selector — deliberately identical to the real evaluation harness
+   (eval/playwright_eval.py) so the demo exercises the same candidate pool. */
+const CAND_SELECTOR = 'input,button,a,textarea,select,[role=button]';
+
 /* ---- state ---- */
 let currentKey = "login";
+let targetSnapshot = null;   // pristine Element fields of the target, captured pre-mutation
+let brokenTargetId = null;   // ground truth: the id the target carries AFTER the break
+let lastClicked = null;      // what the healing step actually clicked
+let lastHealOk = false;      // did the self-healing agent already recover?
+let confuserAdded = false;
 function el(id){ return document.getElementById(id); }
 function ui(){ return UIS[currentKey]; }
 
@@ -224,27 +284,146 @@ function markDone(msg){
   r.textContent = "✅ " + (msg || "Action completed");
   r.style.color = "#35c26b";
 }
+function clearResult(){
+  const r = el("app-result"); if(!r) return;
+  r.textContent = ""; r.style.color = "";
+}
+
+/* ---- DOM measurement (mirrors eval/playwright_eval.py::_extract_candidates) ---- */
+function measure(node, idx){
+  const vw = window.innerWidth || 1, vh = window.innerHeight || 1;
+  const r = node.getBoundingClientRect();
+  let depth = 0, p = node;
+  while (p && p.parentElement) { depth++; p = p.parentElement; }
+  return {
+    idx, tag: node.tagName.toLowerCase(),
+    text: (node.value || node.textContent || node.getAttribute('placeholder') || '').trim().slice(0,60),
+    elem_id: node.id || '',
+    css_class: (typeof node.className === 'string' ? node.className : '') || '',
+    depth, x: r.left / vw, y: r.top / vh,
+    visible: r.width > 0 && r.height > 0,
+  };
+}
+function extractCandidates(){
+  const app = el("app");
+  return Array.from(app.querySelectorAll(CAND_SELECTOR)).map(measure);
+}
+/* Pristine description of the target BEFORE any mutation — the "locator that broke".
+   A real self-healing tool legitimately knows its own old selector and where it sat. */
+function snapshotTarget(){
+  const spec = ui().target;
+  const n = el(spec.id);
+  if (!n) return null;
+  const m = measure(n, -1);
+  return { ref:"__target__", tag: spec.tag, text: spec.text, elem_id: spec.id,
+           css_class: m.css_class, parent:"root", depth: m.depth, x: m.x, y: m.y,
+           visible: m.visible };
+}
+function groundTruth(){ return brokenTargetId; }
+function clickCandidate(i){
+  const nodes = Array.from(el("app").querySelectorAll(CAND_SELECTOR));
+  const n = nodes[i];
+  if (!n) { lastClicked = null; return null; }
+  n.click();
+  lastClicked = { id: n.id || '', label: (n.textContent || n.value || '').trim() };
+  return lastClicked;
+}
+
+/* =========================================================================
+   Faithful JS port of heal/heuristic.py, so the browser-only fallback scores
+   candidates the same way the Python path does. Weights, tag bonus and the
+   bigram-Jaccard attribute similarity are identical; text similarity is a
+   char-3-gram cosine with an FNV-1a hash where Python uses MD5, so the two
+   embedding vectors differ while the method is the same.
+   ========================================================================= */
+const W_ID = 0.30, W_CLASS = 0.20, W_TEXT = 0.30, W_TREE = 0.10, W_POS = 0.10;
+const EMBED_DIM = 32;
+const MIN_HEURISTIC_SCORE = 0.30;   // floor for this bounded score
+
+function fnv1a(s){
+  let h = 0x811c9dc5 >>> 0;
+  for (let i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h >>> 0;
+}
+function hashEmbed(text){
+  const v = new Array(EMBED_DIM).fill(0);
+  const toks = (text || '').toLowerCase().split(/\s+/).filter(Boolean);
+  for (const tok of (toks.length ? toks : [''])){
+    const p = "  " + tok + "  ";
+    for (let i = 0; i < p.length - 2; i++){ v[fnv1a(p.slice(i, i+3)) % EMBED_DIM] += 1; }
+  }
+  let n = 0; for (const x of v) n += x * x;
+  n = Math.sqrt(n);
+  return n > 0 ? v.map(x => x / n) : v;
+}
+function cosine(a, b){
+  let d = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++){ d += a[i]*b[i]; na += a[i]*a[i]; nb += b[i]*b[i]; }
+  const den = Math.sqrt(na) * Math.sqrt(nb);
+  return den ? d / den : 0;
+}
+function strSim(a, b){                       // bigram Jaccard, mirrors _str_similarity
+  if (!a && !b) return 1.0;
+  if (!a || !b) return 0.0;
+  const grams = s => {
+    const g = new Set();
+    for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i+2));
+    if (!g.size) g.add(s);
+    return g;
+  };
+  const ga = grams(a), gb = grams(b);
+  let inter = 0; ga.forEach(x => { if (gb.has(x)) inter++; });
+  return inter / (new Set([...ga, ...gb]).size || 1);
+}
+function scoreCandidate(c, t){
+  const treeSim = 1 - Math.min(1, Math.abs(c.depth - t.depth) / 10);
+  const posSim  = 1 - Math.min(1, (Math.abs(c.x - t.x) + Math.abs(c.y - t.y)) / 2);
+  const tagBonus = c.tag === t.tag ? 0.35 : -0.15;
+  return W_ID * strSim(c.elem_id, t.elem_id)
+       + W_CLASS * strSim(c.css_class, t.css_class)
+       + W_TEXT * cosine(hashEmbed(c.text), hashEmbed(t.text))
+       + W_TREE * treeSim + W_POS * posSim + tagBonus;
+}
 
 /* ---- load / reset a UI ---- */
 function loadUI(key){
   currentKey = key;
+  confuserAdded = false;
+  brokenTargetId = null;
+  lastClicked = null;
+  lastHealOk = false;
   el("app").innerHTML = ui().html;
   el("app-heading").textContent = ui().heading;
   el("static-tag").innerHTML = "fixed locator <code>#"+ui().target.id+"</code>";
   const badge = el("ui-state"); badge.textContent="UI: original"; badge.className="badge";
+  targetSnapshot = snapshotTarget();
   setStatus("static","idle","— idle —","Waiting to run.");
   setStatus("heal","idle","— idle —","Waiting to run.");
-  log("Loaded UI: "+ui().label, "l-accent");
+  clearResult();
+  log("Loaded UI: "+ui().label+" — "+extractCandidates().length+" interactable candidates.", "l-accent");
 }
 function resetUI(){ loadUI(currentKey); log("UI reset to original.", "l-accent"); }
 
 function breakUI(){
-  const desc = ui().mutate();
+  const m = ui().mutate();
+  brokenTargetId = m.newId;
+  // Mirrors env/mutations.py::add_confuser — a plausible extra control appears at
+  // the same time as the rename, so recovery is not just a 1-of-1 lookup.
+  if (ui().confuser && !confuserAdded){
+    const app = el("app");
+    const res = app.querySelector("#app-result");
+    res.insertAdjacentHTML("beforebegin", ui().confuser());
+    confuserAdded = true;
+    m.desc += "; a new 'accept' control appeared";
+  }
   const badge = el("ui-state"); badge.textContent="UI: CHANGED"; badge.className="badge broken";
-  log("Developer changed the UI: "+desc, "l-warn");
+  log("Developer changed the UI: "+m.desc, "l-warn");
+  log("Broken locator #"+ui().target.id+" now matches nothing; "+extractCandidates().length
+      +" candidates to search.", "l-warn");
+  log("Now press '▶ Run traditional test' (it will fail), then '🧠 Run self-healing agent'.", "l-accent");
 }
 
-/* ---- generic strategies (work for every UI) ---- */
+/* ---- traditional fixed-locator strategy (genuinely just a selector) ---- */
 function runStatic(){
   const spec = ui().target;
   setStatus("static","idle","running…","Looking up #"+spec.id);
@@ -256,51 +435,89 @@ function runStatic(){
     log("Traditional: element found → clicked.", "l-ok");
     return true;
   }
+  clearResult();
   setStatus("static","bad","❌ FAIL","ElementNotFound: #"+spec.id+" no longer exists.");
   log("Traditional: ElementNotFound — the locator broke.", "l-bad");
+  if (lastHealOk){
+    log("Note: this script keeps failing on purpose. The self-healing agent re-found the "
+        + "element at runtime; it did not rewrite #"+spec.id+", so the hard-coded selector "
+        + "stays broken. That is the whole difference between the two strategies.", "l-accent");
+  }
   return false;
 }
 
-const SYNONYMS = {
-  "Login":["sign in","log in"], "Place Order":["confirm & pay","pay","buy now"],
-  "Add User":["＋ new","new","create"], "Create account":["sign up","register","create"]
-};
-function scoreCandidate(node, spec){
-  const tag = node.tagName.toLowerCase();
-  const text = (node.textContent || node.value || "").trim().toLowerCase();
-  const id = node.id || "";
-  let s = 0;
-  if (tag === spec.tag) s += 0.35;
-  if (id === spec.id) s += 0.30;
-  else if (id && id.split("-")[0] === spec.id.split("-")[0]) s += 0.18;
-  if (text === spec.text.toLowerCase()) s += 0.30;
-  else if ((SYNONYMS[spec.text]||[]).includes(text)) s += 0.26;
-  return s;
-}
+/* ---- browser-only healing fallback: same scorer as the Python path ---- */
 function runHealing(){
-  const spec = ui().target;
-  setStatus("heal","idle","running…","Scoring candidate elements…");
-  log("Self-healing: original #"+spec.id+" missing — searching candidates.", "l-accent");
-  const nodes = Array.from(el("app").querySelectorAll("button,input[type=submit],a,[role=button]"));
-  let best=null, bestScore=-1;
-  nodes.forEach(n => { const sc=scoreCandidate(n, spec); if(sc>bestScore){bestScore=sc; best=n;} });
-  if (best && bestScore >= 0.3){
-    const label = (best.textContent || best.value || "").trim();
-    log(`Self-healing: best match '${label}' (id=${best.id||'—'}) score=${bestScore.toFixed(2)}`, "l-accent");
-    best.click(); markDone(label);
-    setStatus("heal","ok","✅ PASS",
-      `Recovered: matched '${label}' (was '${spec.text}') by tag+text similarity.`);
-    log("Self-healing: element re-identified → clicked. Test recovered.", "l-ok");
-    return true;
+  if (!targetSnapshot) return false;
+  if (!brokenTargetId){
+    setStatus("heal","idle","— idle —",
+      "Nothing to heal yet — press '💥 Break the UI' first.");
+    log("Self-healing: the UI is still intact (#"+ui().target.id
+        +" matches). Break the UI first, then re-run.", "l-warn");
+    return false;
   }
-  setStatus("heal","bad","❌ FAIL","No confident candidate found.");
-  log("Self-healing: no candidate above threshold.", "l-bad");
-  return false;
+  setStatus("heal","idle","running…","Scoring candidate elements…");
+  log("Self-healing (JS fallback): original #"+ui().target.id+" missing — ranking candidates.", "l-accent");
+  const cands = extractCandidates();
+  if (!cands.length){
+    setStatus("heal","bad","❌ FAIL","No interactable candidates on the page.");
+    return false;
+  }
+  let best = -1, bestScore = -Infinity, second = null;
+  cands.forEach((c, i) => {
+    const s = scoreCandidate(c, targetSnapshot);
+    if (s > bestScore){
+      // the outgoing best becomes the runner-up (read its text from the array, not
+      // from `c`, which is the incoming candidate)
+      if (best >= 0) second = { label: cands[best].text, score: bestScore };
+      bestScore = s; best = i;
+    }
+  });
+  if (bestScore < MIN_HEURISTIC_SCORE){
+    setStatus("heal","bad","❌ FAIL","No candidate cleared the confidence threshold.");
+    log("Self-healing: best score "+bestScore.toFixed(3)+" < "+MIN_HEURISTIC_SCORE.toFixed(2)+" threshold.", "l-bad");
+    return false;
+  }
+  const chosen = cands[best];
+  clickCandidate(best);
+  const correct = brokenTargetId ? (lastClicked && lastClicked.id === brokenTargetId) : null;
+  const detail = "Recovered: ranked " + cands.length + " candidates, matched '"
+               + (chosen.text || "(no text)") + "' (was '" + targetSnapshot.text + "').";
+  reportHeal({ ok:true, strategy:"js-fallback", label:chosen.text, id:chosen.elem_id,
+               score:bestScore, runner_up:second ? second.label : null,
+               runner_score:second ? second.score : 0, n_cands:cands.length,
+               correct, truth:brokenTargetId, detail });
+  return true;
+}
+
+/* Render a healing decision. The Python driver (demo/run_demo.py) calls this with
+   the real heuristic / DQN verdict; the JS fallback above calls it directly. */
+function reportHeal(r){
+  setStatus("heal", r.ok ? "ok" : "bad", r.ok ? "✅ PASS" : "❌ FAIL", r.detail || "");
+  log("Self-healing ("+r.strategy+"): ranked "+r.n_cands+" candidate"
+      + (r.n_cands === 1 ? "" : "s") + " → chose "+(r.label || "—")
+      + (r.id ? " (id="+r.id+")" : "") + " score="+(r.score || 0).toFixed(3)
+      + (r.runner_up ? " · runner-up '"+r.runner_up+"' "+Number(r.runner_score).toFixed(3) : ""),
+      "l-accent");
+  if (r.ok) markDone(r.label); else clearResult();
+  lastHealOk = !!(r.ok && r.correct !== false);
+  if (r.correct === true){
+    log("Ground truth: clicked the intended element (#"+(r.truth||"")+"). Test recovered.", "l-ok");
+  } else if (r.correct === false){
+    log("Ground truth MISMATCH: clicked #"+(lastClicked ? lastClicked.id : "—")
+        +" but the target is #"+(r.truth||"")+". Wrong element.", "l-bad");
+  }
+  if (r.ok){
+    log("The agent located the element at runtime — #"+ui().target.id
+        +" is still gone, so the traditional script above will keep failing.", "l-accent");
+  }
 }
 
 /* expose for the Python driver */
-window.__demo = { loadUI, resetUI, breakUI, runStatic, runHealing, log,
-                  listUIs: () => Object.keys(UIS) };
+window.__demo = { loadUI, resetUI, breakUI, runStatic, runHealing, reportHeal, log,
+                  extractCandidates, clickCandidate, groundTruth, targetSnapshot: () => targetSnapshot,
+                  lastClicked: () => lastClicked, listUIs: () => Object.keys(UIS),
+                  candidateSelector: () => CAND_SELECTOR };
 
 /* init picker */
 (function init(){
@@ -310,7 +527,7 @@ window.__demo = { loadUI, resetUI, breakUI, runStatic, runHealing, log,
   });
   loadUI("login");
   log("Demo ready. Pick an app, click 'Break the UI', then run the test.", "l-accent");
-})();
+  log("Authoritative run: python demo/run_demo.py (uses agents/features + heal/heuristic).", "l-accent");})();
 </script>
 </body>
 </html>
